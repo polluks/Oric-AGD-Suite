@@ -1,13 +1,17 @@
 # AGENTS.md — Oric AGD Suite
 
-Port of **Atomic-AGD-Suite** (Acorn Atom, Z80→6502 AGD engine) to the
-**Oric-1 / Oric Atmos**.
+Port of **Atomic-AGD-Suite** (Acorn Atom, native 6502 AGD engine) to the
+**Oric-1 / Oric Atmos** (also 6502, so this is a 6502→6502 port).
 
 Upstream reference: `kieranhj/Atomic-AGD-Suite`
 (The URL `oss003/Atomic-AGD-Suite` does not exist — it 404s.)
 
 This port targets the Oric's **HIRES** screen and the open-source AGD
 compiler (`AGD6.c`), not the Windows `AGD.exe`.
+
+The Atom engine is already native 6502, so no CPU emulation is involved.
+Variables named `z80_*` are only legacy aliases kept for source
+compatibility with the original Z80 AGD engine.
 
 ---
 
@@ -20,8 +24,8 @@ compiler (`AGD6.c`), not the Windows `AGD.exe`.
   oric.inc             Oric hardware layer (platform-specific routines)
   game.asm             ca65 entry point / build wrapper
   oric.cfg             ld65 linker configuration
-  z80-zp.inc           Z80-style zero-page register aliases
-  z80.asm              small helper routines (exx, etc.)
+  z80-zp.inc           zero-page register aliases (Z80-style names, 6502 code)
+  z80.asm              small 6502 helper routines (exx, etc.)
   build.sh             build a game: compile → convert → assemble → TAP
   orictool.py          data converter (font/tiles 8→6 px, sprites)
   README.md            user-facing docs
