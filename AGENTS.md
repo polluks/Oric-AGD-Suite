@@ -265,15 +265,36 @@ Oricutron reference: `/g/oricutron/tape.c`, `/g/oricutron/main.c`
 
 ## Testing
 
+- Current working test game: `ALIEN.agd` (`NUMOBJ = 3`).
+- Build + headless boot check (recommended):
+  ```sh
+  make check
+  ```
+  `make check` builds `ALIEN.agd` via `./AGD`, splits/converts generated data
+  (`tools/convert_oric_data.py` converts font/chgfx 8→6 px and narrows sprite
+  pixels 16→12), assembles/links, wraps a `.tap` with OSDK `header.exe`, boots
+  Oricutron under `xvfb-run -a`, captures screenshots, and asserts the game
+  reaches a black/white HIRES screen.
+- Manual visual check:
+  ```sh
+  xvfb-run -a /usr/local/bin/oricutron build/ALIEN.tap
+  ```
 - Smallest useful inputs: `Atomic-AGD-Suite/Atom Suite/TEST.AGD`,
   `TESTSPR.AGD`, `TESTKEY.AGD`.
-- Current working test game: `ALIEN.agd` (compiles; `NUMOBJ = 3`).
-- Validate boot/display:
-  ```sh
-  xvfb-run -a /usr/local/bin/oricutron build/GAME.tap
-  ```
-- Check that the playfield is visible, attributes are set (white on
-  black), text renders, sprites move without corrupting the screen.
+
+### Current port status / notes
+
+- `engine.inc` is patched for Oric HIRES: `MAP=$9300`, `SCADTB=$9600/$9700`,
+  `SHRAPN=$9800`, screen base `$A000`, playfield byte offset `+3`, scanline
+  stride 40, `SpriteMaxY=184`.
+- `oric.inc` provides the Oric platform layer (scadd/gprad/pchar/nline/dline/
+  sspri*/vsync/keyboard stubs). Keyboard/joystick is currently stubbed (no
+  input) — enough to boot/title-screen-check.
+- Sprites are stored as 2 bytes/row (12 pixels) = 32 bytes/frame and shifted at
+  runtime by `shift_tab[dispx&7] = {0,0,1,2,3,3,4,5}` into 3 Oric bytes/row.
+  This avoids the 288-bytes/frame RAM explosion (which would overlap `$A000`).
+- `tools/convert_oric_data.py` performs build-time data conversion.
+- OSDK `header.exe` requires `WINEDEBUG=-all` to keep output clean.
 
 ---
 

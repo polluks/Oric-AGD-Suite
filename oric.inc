@@ -1,0 +1,343 @@
+;----------------------------------------------------------------------
+; Oric-1 / Oric Atmos platform layer for AGD engine
+;----------------------------------------------------------------------
+
+; HIRES geometry
+	ScreenSize	= 8000		; 200*40
+	ScreenRowBytes	= 40
+
+; Variables
+fontcol:	.byte $07		; ink attribute (white)
+mode:		.byte 0
+bCol:		.byte $07,$07,$07,$07,$07,$07,$07,$07,$07,$07,$07,$07,$07,$07,$07,$07
+scrptr:		.word 0
+scr2:		.word 0
+
+; Addresses / ROM routines
+ScreenAddr	= $A000
+CharAddress	= $B400		; text charset area (not used for HIRES)
+MapAddr		= $9300
+ColorAttr	= $A000		; unused, placeholder
+AY_REG		= $030F
+AY_WRITE	= $F590
+ROM_READKBD	= $F561
+ROM_KEYBUF	= $02DF
+
+;----------------------------------------------------------------------
+; Init: set HIRES attributes and clear screen.
+;----------------------------------------------------------------------
+init:
+	; Clear HIRES screen
+	jsr cls
+	; Ensure HIRES attributes on each text row? Not needed in HIRES mode;
+	; $A000 row 0 already has $07,$10,$1C. Other rows are pixel bytes.
+	rts
+
+;----------------------------------------------------------------------
+; Keyboard / input
+;----------------------------------------------------------------------
+prskey:
+	; wait for a key press using ROM
+prskey0:
+	jsr kget
+	cmp #0
+	beq prskey0
+	rts
+
+; ktest: test key in A (AGD internal key index) - return carry set if pressed
+; AGD uses its own key mapping via keys table; engine's control() calls ktest
+; with key codes from the keys table.
+; Minimal implementation: read keyboard matrix via ROM.
+ktest:
+	sta xtmp
+	jsr kget
+	cmp xtmp
+	bne ktest_no
+	clc
+	rts
+ktest_no:
+	sec
+	rts
+
+; kget: return key in A (0 if none). Simple ROM GET-key style.
+kget:
+	; Use ROM key buffer if available
+	lda $0208		; key buffer count (Atmos ROM)
+	beq kget_none
+	; read via ROM $C5E8 style not safe; use direct buffer
+	ldx #0
+	lda $0272,x
+	php
+	; consume by decrementing count
+	dec $0208
+	plp
+	rts
+kget_none:
+	lda #0
+	rts
+
+joyinit:
+	rts
+
+joy1scan:
+joy2scan:
+	lda #$ff		; no joystick input
+	rts
+
+;----------------------------------------------------------------------
+; Timing
+;----------------------------------------------------------------------
+delay:
+	; A = number of 1/50s frames to wait
+	sta tmp1
+delay_loop:
+	jsr vsync
+	dec tmp1
+	bne delay_loop
+	rts
+
+vsync:
+	; crude ~1/50s delay
+	pha
+	txa
+	pha
+	tya
+	pha
+	lda #4
+	sta tmp2
+vsync_outer:
+	ldx #0
+vsync_inner:
+	ldy #0
+vsync_inner2:
+	dey
+	bne vsync_inner2
+	dex
+	bne vsync_inner
+	dec tmp2
+	bne vsync_outer
+	pla
+	tay
+	pla
+	tax
+	pla
+	rts
+
+;----------------------------------------------------------------------
+; Screen address calculation for pixel coords (dispx,dispy)
+; Used by sprites and plot.
+; dispx = pixel X (0-based), dispy = pixel Y (0-based)
+;----------------------------------------------------------------------
+scadd:
+	; scraddr = ScreenBase + dispy*40 + (dispx>>3) + PlayfieldX
+	ldx dispy
+	lda SCADTB_lb,x
+	sta scraddr
+	lda SCADTB_hb,x
+	sta scraddr+1
+	lda dispx
+	lsr a
+	lsr a
+	lsr a			; byte column
+	clc
+	adc #PlayfieldX
+	adc scraddr
+	sta scraddr
+	bcc :+
+	inc scraddr+1
+:
+	rts
+
+;----------------------------------------------------------------------
+; nline: advance scraddr by 40 (next scanline)
+;----------------------------------------------------------------------
+nline:
+	clc
+	lda scraddr
+	adc #40
+	sta scraddr
+	bcc :+
+	inc scraddr+1
+:
+	rts
+
+;----------------------------------------------------------------------
+; dline: draw one sprite row (2 source bytes -> 3 screen bytes) with runtime
+; horizontal shift. z80_de points to sprite data (2 bytes/row). sprshft=0..5.
+; Advances z80_de by 2.
+;----------------------------------------------------------------------
+dline:
+	ldy #0
+	lda (z80_de),y
+	and #$3f
+	sta tmp1		; b0 (left 6 pixels)
+	iny
+	lda (z80_de),y
+	and #$3f
+	sta tmp2		; b1 (right 6 pixels)
+
+	; build 18-bit window: val = (b0b1) << (6-sprshft)
+	lda #0
+	sta sprtmp2		; hi/third byte
+	lda sprshft
+	sta xtmp
+	; amount = 6 - sprshft
+	lda #6
+	sec
+	sbc xtmp
+	tax			; shift count (1..6)
+	beq dline_shift_done
+dline_shift_loop:
+	asl tmp2
+	rol tmp1
+	rol sprtmp2
+	dex
+	bne dline_shift_loop
+dline_shift_done:
+	; out0 = sprtmp2 & 3f, out1 = tmp1 & 3f, out2 = tmp2 & 3f
+	lda sprtmp2
+	and #$3f
+	ora #$40
+	sta sprtmp2		; out0
+	lda tmp1
+	and #$3f
+	ora #$40
+	sta tmp1		; out1
+	lda tmp2
+	and #$3f
+	ora #$40
+	sta tmp2		; out2
+
+	ldy #0
+	lda sprtmp2
+	eor (scraddr),y
+	ora #$40
+	sta (scraddr),y
+	iny
+	lda tmp1
+	eor (scraddr),y
+	ora #$40
+	sta (scraddr),y
+	iny
+	lda tmp2
+	eor (scraddr),y
+	ora #$40
+	sta (scraddr),y
+
+	; advance sprite pointer by 2
+	clc
+	lda z80_e
+	adc #2
+	sta z80_e
+	bcc :+
+	inc z80_d
+:
+	rts
+
+;----------------------------------------------------------------------
+; sspria/ssprib/sspric: draw/erase sprites (16 rows x 3 bytes)
+; gsprad/gspran set up z80_de and scraddr and dispx/dispy.
+;----------------------------------------------------------------------
+sspria:
+	jsr gsprad
+sspria_draw:
+	lda #16
+	sta line_cnt
+sspria_row:
+	jsr dline
+	jsr nline
+	dec line_cnt
+	bne sspria_row
+	rts
+
+ssprib:
+	jsr gspran
+	jmp sspria_draw
+
+sspric:
+	; erase old then draw new (simple version)
+	jsr gsprad
+	lda #16
+	sta line_cnt
+sspric_old:
+	jsr dline
+	jsr nline
+	dec line_cnt
+	bne sspric_old
+	jsr gspran
+	lda #16
+	sta line_cnt
+sspric_new:
+	jsr dline
+	jsr nline
+	dec line_cnt
+	bne sspric_new
+	rts
+
+;----------------------------------------------------------------------
+; sprite: draw an object sprite (engine passes pointer in z80_l/h etc.)
+; Fallback simple implementation - not used by ALIEN main path?
+;----------------------------------------------------------------------
+sprite:
+	rts
+
+;----------------------------------------------------------------------
+; pchar: draw character in A at (dispx,dispy) cell coords.
+; Font is 8 bytes/char, each byte already $40|6-bit pattern.
+;----------------------------------------------------------------------
+pchar:
+	sta fntaddr
+	lda #0
+	sta fntaddr+1
+	; *8
+	asl fntaddr
+	rol fntaddr+1
+	asl fntaddr
+	rol fntaddr+1
+	asl fntaddr
+	rol fntaddr+1
+	clc
+	lda fntaddr
+	adc #<font
+	sta fntaddr
+	lda fntaddr+1
+	adc #>font
+	sta fntaddr+1
+
+	jsr gprad
+	ldx #0
+pchar_row:
+	ldy #0
+	lda (fntaddr),y
+.if iflag
+	eor #$3f
+	ora #$40
+.endif
+	sta (scraddr),y
+	; next font byte
+	inc fntaddr
+	bne :+
+	inc fntaddr+1
+:
+	; next screen row
+	clc
+	lda scraddr
+	adc #40
+	sta scraddr
+	bcc :+
+	inc scraddr+1
+:
+	inx
+	cpx #8
+	bne pchar_row
+	rts
+
+;----------------------------------------------------------------------
+; screen helpers used by some code paths
+;----------------------------------------------------------------------
+screeninit:
+setpal:
+	rts
+
+; scratch byte for gaadd
+shrbuf:	.byte 0

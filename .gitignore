@@ -1,0 +1,7 @@
+build/
+screenshot*.bmp
+*.o
+*.raw
+ALIEN.inc
+ALIEN_engine.inc
+ALIEN_data.inc
