@@ -265,29 +265,17 @@ delay_loop:
 	rts
 
 vsync:
-	; crude ~1/50s delay
+	; VSync hack: wait for ROM 100Hz clock ticks (IRQ must be enabled).
+	; Two ticks ~= 50Hz frame.
 	pha
-	txa
-	pha
-	tya
-	pha
-	lda #4
-	sta tmp2
-vsync_outer:
-	ldx #0
-vsync_inner:
-	ldy #0
-vsync_inner2:
-	dey
-	bne vsync_inner2
-	dex
-	bne vsync_inner
-	dec tmp2
-	bne vsync_outer
-	pla
-	tay
-	pla
-	tax
+	lda $0276		; ROM 1/100s clock low byte
+vsync_w1:
+	cmp $0276
+	beq vsync_w1
+	lda $0276
+vsync_w2:
+	cmp $0276
+	beq vsync_w2
 	pla
 	rts
 
