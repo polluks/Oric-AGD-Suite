@@ -27,10 +27,9 @@ ROM_KEYBUF	= $02DF
 ; Init: set HIRES attributes and clear screen.
 ;----------------------------------------------------------------------
 init:
+	cli
 	; Clear HIRES screen
 	jsr cls
-	; Ensure HIRES attributes on each text row? Not needed in HIRES mode;
-	; $A000 row 0 already has $07,$10,$1C. Other rows are pixel bytes.
 	rts
 
 ;----------------------------------------------------------------------
@@ -44,33 +43,45 @@ prskey0:
 	beq prskey0
 	rts
 
-; ktest: test key in A (AGD internal key index) - return carry set if pressed
-; AGD uses its own key mapping via keys table; engine's control() calls ktest
-; with key codes from the keys table.
-; Minimal implementation: read keyboard matrix via ROM.
+; ktest: test if key (ASCII in A) is currently pressed.
+; Returns carry clear if pressed, carry set if not pressed.
+; Uses ROM keyboard latch $02DF (updated by ROM IRQ when enabled).
 ktest:
 	sta xtmp
-	jsr kget
+	lda $02DF		; current key code from ROM
+	beq ktest_no
 	cmp xtmp
-	bne ktest_no
-	clc
-	rts
+	beq ktest_yes
+	; case-insensitive compare for letters
+	eor #$20
+	cmp xtmp
+	beq ktest_yes
+	lda xtmp
+	eor #$20
+	cmp $02DF
+	beq ktest_yes
 ktest_no:
 	sec
 	rts
+ktest_yes:
+	clc
+	rts
 
-; kget: return key in A (0 if none). Simple ROM GET-key style.
+; kget: return key in A (0 if none).
 kget:
-	; Use ROM key buffer if available
-	lda $0208		; key buffer count (Atmos ROM)
+	lda $0208		; ROM keybuffer count
 	beq kget_none
-	; read via ROM $C5E8 style not safe; use direct buffer
 	ldx #0
-	lda $0272,x
-	php
-	; consume by decrementing count
+	lda $0272,x		; first key in buffer
+	pha
+	; consume
 	dec $0208
-	plp
+	beq kget_done
+	; shift buffer (simple: just move second to first if present)
+	lda $0273
+	sta $0272
+kget_done:
+	pla
 	rts
 kget_none:
 	lda #0
