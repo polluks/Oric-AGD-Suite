@@ -49,23 +49,86 @@ prskey0:
 ; Uses ROM keyboard latch $02DF (updated by ROM IRQ when enabled).
 ktest:
 	sta xtmp
-	lda $02DF		; current key code from ROM
+	jsr ktest_matrix
+	bcc ktest_yes
+	; fallback to ROM latch
+	lda $02DF
 	beq ktest_no
 	cmp xtmp
 	beq ktest_yes
-	; case-insensitive compare for letters
 	eor #$20
 	cmp xtmp
-	beq ktest_yes
-	lda xtmp
-	eor #$20
-	cmp $02DF
 	beq ktest_yes
 ktest_no:
 	sec
 	rts
 ktest_yes:
 	clc
+	rts
+
+; Matrix scan: look up xtmp ASCII in key table and test AY/VIA.
+; Returns C clear if pressed.
+ktest_matrix:
+	ldx #63
+ktest_m1:
+	lda keytab_oric,x
+	beq ktest_mnext
+	cmp xtmp
+	beq ktest_mfound
+	; case-insensitive
+	eor #$20
+	cmp xtmp
+	beq ktest_mfound
+ktest_mnext:
+	dex
+	bpl ktest_m1
+	sec
+	rts
+ktest_mfound:
+	; x = col*8 + row
+	txa
+	and #7
+	tay			; row bit index
+	txa
+	lsr a
+	lsr a
+	lsr a
+	sta tmp2		; col 0-7
+	; build row bit mask
+	lda #1
+	cpy #0
+	beq ktest_mbit
+ktest_mbitl:
+	asl a
+	dey
+	bne ktest_mbitl
+ktest_mbit:
+	eor #$FF		; active low for AY port A
+	sta tmp1		; row mask
+
+	sei
+	lda #$0E		; AY register 14 (port A)
+	sta $030F
+	lda #$FF
+	sta $030C
+	lda #$DD
+	sta $030C		; port A output
+	lda tmp1
+	sta $030F		; row mask
+	lda #$FD
+	sta $030C
+	lda tmp2		; column
+	sta $0300		; select column on port B
+	nop
+	nop
+	lda $0300
+	cli
+	and #$08
+	bne ktest_mno		; bit 3 set = not pressed
+	clc
+	rts
+ktest_mno:
+	sec
 	rts
 
 ; kget: return key in A (0 if none).
@@ -550,6 +613,17 @@ beep_w2:
 	dec tmp2
 	bne beep_wait
 	jmp silence
+
+keytab_oric:
+	; 8 cols * 8 rows, index = col*8+row (matches Oricutron keytab order)
+	.byte '7','n','5','v',0,'1','x','3'
+	.byte 'j','t','r','f',0,27,'q','d'
+	.byte 'm','6','b','4',0,'z','2','c'
+	.byte 'k','9',';',45,39,0,92,44
+	.byte 32,'.',0,11,0,8,10,9
+	.byte 'u','i','o','p',0,127,93,91
+	.byte 'y','h','g','e',0,'a','s','w'
+	.byte '8','l','0','/',0,13,'`','='
 
 ; scratch byte for gaadd
 shrbuf:	.byte 0

@@ -45,9 +45,13 @@ $(DATA_INC): $(GAME).inc tools/convert_oric_data.py
 	python3 tools/convert_oric_data.py $@.raw $@
 
 # 3. Assemble and link.
-$(OBJ): game.asm $(ENGINE_INC) $(DATA_INC) engine.inc oric.inc engine-zp.inc z80-zp.inc z80.asm
+$(BUILD)/game_gen.asm: game.asm
 	@mkdir -p $(BUILD)
-	$(CA65) -o $@ game.asm
+	printf '\t.DEFINE asm_code $$0500\n\t.DEFINE header 0\n\n\t.DEFINE mflag 1\n\t.DEFINE pflag 1\n\t.DEFINE sflag 1\n\t.DEFINE iflag 0\n\t.DEFINE dflag 0\n\t.DEFINE cflag 0\n\t.DEFINE oflag 1\n\t.DEFINE lflag 1\n\t.DEFINE bflag 0\n\t.DEFINE rflag 1\n\t.DEFINE aflag 0\n\t.DEFINE xflag 0\n\t.DEFINE modelflag 1\n\n\t.include "z80-zp.inc"\n\n\t.segment "ZEROPAGE"\n\t.include "engine-zp.inc"\n\n\t.segment "CODE"\nmain:\n\t.include "$(ENGINE_INC)"\n\t.include "oric.inc"\n\t.include "z80.asm"\n\n\t.segment "GAMEDATA"\n\t.include "$(DATA_INC)"\n\neind_asm:\neop:\n' > $@
+
+$(OBJ): $(BUILD)/game_gen.asm $(ENGINE_INC) $(DATA_INC) engine.inc oric.inc engine-zp.inc z80-zp.inc z80.asm
+	@mkdir -p $(BUILD)
+	$(CA65) -I . -o $@ $(BUILD)/game_gen.asm
 
 $(PRG): $(OBJ) oric.cfg
 	$(LD65) -C oric.cfg -o $@ $(OBJ)

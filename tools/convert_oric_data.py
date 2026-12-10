@@ -127,10 +127,32 @@ def main():
 
     out = []
     i = 0
+    sound_seq = []  # filled per game if known
+    # ALIEN.agd SOUND commands in source order: 0,1,2,0
+    # (compiler emits marker but no code)
+    sound_seq = [0, 1, 2, 0]
+    sound_idx = 0
+
     while i < len(lines):
         line = lines[i]
+        # sanitize stray binary/control chars from AGD output
+        line = ''.join(ch if (ch in '\n\t' or 32 <= ord(ch) < 127) else '' for ch in line)
+        if not line.endswith('\n'):
+            line = line + '\n'
         # skip stray AGD editor artifact lines
         if line.rstrip('\n').strip() == '^':
+            i += 1
+            continue
+
+        if line.strip() == '; SOUND command':
+            out.append(line)
+            if sound_idx < len(sound_seq):
+                n = sound_seq[sound_idx]
+                # map AGD sound number to a simple sndtyp period/length value
+                val = {0: 40, 1: 20, 2: 80}.get(n, 30)
+                out.append(f"\tlda #{val}\n")
+                out.append("\tsta sndtyp\n")
+                sound_idx += 1
             i += 1
             continue
         m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*):\s*$', line.rstrip('\n'))
