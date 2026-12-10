@@ -1900,7 +1900,7 @@ mloop:
 	sta z80_i
 	jsr dspr 		; display even sprites.
 
-;	jsr plsnd 		; play sounds.
+	jsr plsnd 		; play sounds.
 	jsr vsync 		; synchronise with display.
 	jsr proshr
 
@@ -2230,6 +2230,10 @@ idiv1:
 ;---------------------------------------------------
 
 plsnd:
+	lda sndtyp
+	beq plsnd_done
+	jmp ay_fx
+plsnd_done:
 	rts
 
 ;---------------------------------------------------

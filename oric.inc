@@ -28,6 +28,7 @@ ROM_KEYBUF	= $02DF
 ;----------------------------------------------------------------------
 init:
 	cli
+	jsr silence
 	; Clear HIRES screen
 	jsr cls
 	rts
@@ -461,6 +462,94 @@ pchar_row:
 screeninit:
 setpal:
 	rts
+
+;----------------------------------------------------------------------
+; AY-3-8912 sound (Oric VIA/AY)
+;----------------------------------------------------------------------
+sndtyp:	.byte 0
+sndtmp:	.byte 0
+
+; ay_out: write value in X to AY register in A
+ay_out:
+	pha
+	php
+	sei
+	sta $030F		; select AY register
+	tay
+	txa
+	ldx #$FF
+	stx $030C		; port A output
+	sta $030F		; write value
+	lda #$DD
+	sta $030C		; latch
+	lda #$FD
+	sta $030C		; inactive
+	plp
+	pla
+	rts
+
+; Called from engine plsnd when sndtyp != 0.
+ay_fx:
+	lda sndtyp
+	beq ay_fx_done
+	; simple tone: period from sndtyp, volume from sndtyp high bits
+	lda #0
+	ldx sndtyp
+	jsr ay_out		; period low
+	lda #1
+	ldx #0
+	jsr ay_out		; period high
+	lda #8
+	ldx #$0C		; volume
+	jsr ay_out
+	lda #7
+	ldx #$3E		; tone A on
+	jsr ay_out
+	dec sndtyp
+	bne ay_fx_done
+	jsr silence
+ay_fx_done:
+	rts
+
+silence:
+	lda #7
+	ldx #$3F		; all channels/noise off, ports input
+	jsr ay_out
+	lda #8
+	ldx #0
+	jsr ay_out
+	lda #9
+	ldx #0
+	jsr ay_out
+	lda #10
+	ldx #0
+	jsr ay_out
+	rts
+
+; Simple beep: A=pitch (period low), X=duration
+beep:
+	sta tmp1
+	stx tmp2
+	lda #0
+	ldx tmp1
+	jsr ay_out		; reg 0 = period low
+	lda #1
+	ldx #0
+	jsr ay_out		; reg 1 = period high
+	lda #8
+	ldx #$0F		; volume max
+	jsr ay_out
+	lda #7
+	ldx #$3E		; enable tone A only
+	jsr ay_out
+beep_wait:
+	ldy #$40
+beep_w2:
+	dey
+	bne beep_w2
+	dec tmp2
+	bne beep_wait
+	jmp silence
 
 ; scratch byte for gaadd
 shrbuf:	.byte 0
