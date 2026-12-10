@@ -91,8 +91,101 @@ joyinit:
 	rts
 
 joy1scan:
+	; IJK/PASE joystick read (left). Returns AGD active-low bits:
+	; bit0=right, bit1=left, bit2=down, bit3=up, bit4=fire (0=pressed).
+	jsr joyread_combined
+	ora #$E0
+	rts
+
 joy2scan:
-	lda #$ff		; no joystick input
+	; Right side uses same VIA port A mapping on IJK when selected;
+	; without side-select hardware this reads the same lines.
+	jsr joyread_combined
+	ora #$E0
+	rts
+
+; Read VIA Port A and map both IJK and PASE/Altai layouts.
+joyread_combined:
+	lda $0301		; VIA Port A (active low)
+	sta tmp2
+	lda #$FF
+	sta xtmp
+
+	; --- IJK: bit0=right, bit1=left, bit2=fire, bit3=down, bit4=up
+	lda tmp2
+	and #$01		; right
+	bne @ijk_l
+	lda xtmp
+	and #<~$01
+	sta xtmp
+@ijk_l:
+	lda tmp2
+	and #$02		; left
+	bne @ijk_f
+	lda xtmp
+	and #<~$02
+	sta xtmp
+@ijk_f:
+	lda tmp2
+	and #$04		; fire
+	bne @ijk_d
+	lda xtmp
+	and #<~$10
+	sta xtmp
+@ijk_d:
+	lda tmp2
+	and #$08		; down
+	bne @ijk_u
+	lda xtmp
+	and #<~$04
+	sta xtmp
+@ijk_u:
+	lda tmp2
+	and #$10		; up
+	bne @pase
+
+	lda xtmp
+	and #<~$08
+	sta xtmp
+
+@pase:
+	; --- PASE/Altai: bit0=left, bit1=right, bit3=down, bit4=up, bit5=fire
+	lda tmp2
+	and #$01		; left
+	bne @p_r
+	lda xtmp
+	and #<~$02
+	sta xtmp
+@p_r:
+	lda tmp2
+	and #$02		; right
+	bne @p_d
+	lda xtmp
+	and #<~$01
+	sta xtmp
+@p_d:
+	lda tmp2
+	and #$08		; down
+	bne @p_u
+	lda xtmp
+	and #<~$04
+	sta xtmp
+@p_u:
+	lda tmp2
+	and #$10		; up
+	bne @p_f
+	lda xtmp
+	and #<~$08
+	sta xtmp
+@p_f:
+	lda tmp2
+	and #$20		; fire
+	bne @done
+	lda xtmp
+	and #<~$10
+	sta xtmp
+@done:
+	lda xtmp
 	rts
 
 ;----------------------------------------------------------------------
