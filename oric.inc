@@ -286,10 +286,29 @@ sspric_new:
 	rts
 
 ;----------------------------------------------------------------------
-; sprite: draw an object sprite (engine passes pointer in z80_l/h etc.)
-; Fallback simple implementation - not used by ALIEN main path?
+; sprite: draw 16x16 object sprite at dispx,dispy.
+; HL (z80_l/h) points to sprite graphic data (16 rows * 2 bytes).
 ;----------------------------------------------------------------------
 sprite:
+	stx xtmp
+	lda z80_l
+	sta z80_e
+	lda z80_h
+	sta z80_d
+	lda dispx
+	and #7
+	tax
+	lda shift_tab,x
+	sta sprshft
+	jsr scadd
+	lda #16
+	sta line_cnt
+sprite_row:
+	jsr dline
+	jsr nline
+	dec line_cnt
+	bne sprite_row
+	ldx xtmp
 	rts
 
 ;----------------------------------------------------------------------
